@@ -64,6 +64,12 @@ the venv, and `uv run` would create a second one.
 `pyproject.toml` remains a standard setuptools build, so `pip install -e .`
 still works if you prefer not to use Nix.
 
+Every push to `master` and every pull request runs the same gate on GitHub
+(`.github/workflows/ci.yml`): `uv lock --check`, `actionlint`, `nix flake
+check`, a sandbox build that runs the offline suite, and a `--version` smoke
+test on Linux and macOS. `just ci` reproduces it locally; the `ci` job is the
+required status check on `master`.
+
 ## Configuration
 
 All settings come from the environment (or a `.env` file in the working

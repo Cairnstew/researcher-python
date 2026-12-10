@@ -1,0 +1,113 @@
+# Continuous integration for researcher-python.
+#
+# This is the remote counterpart of the local `just ci` recipe and the
+# pre-commit / pre-push hooks: prove the lockfile is current, the flake
+# evaluates, the package builds with its offline sandbox suite, and the
+# console script starts — on Linux and macOS.
+#
+# Deliberate hardening:
+#   * every action is pinned to a full commit SHA (Dependabot keeps them fresh
+#     and the repository enforces SHA pinning);
+#   * the workflow token is read-only at the top level, and checkout does not
+#     persist credentials;
+#   * pull-request runs cancel their predecessors, so a force-push costs one
+#     run;
+#   * `ci` is the only required status check, so adding a matrix leg later does
+#     not mean editing branch protection.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NIX_CONFIG: |
+    experimental-features = nix-command flakes
+    accept-flake-config = false
+    warn-dirty = false
+
+jobs:
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: ${{ env.NIX_CONFIG }}
+
+      - name: uv.lock matches pyproject.toml
+        run: nix shell nixpkgs#uv --command uv lock --check
+
+      - name: Lint workflows
+        run: nix shell nixpkgs#actionlint --command actionlint
+
+  flake:
+    name: flake (${{ matrix.os }})
+    needs: static
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: ${{ env.NIX_CONFIG }}
+
+      - name: Restore/save the Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'uv.lock', 'pyproject.toml') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          # PR caches are scoped to the PR ref; only master's are reusable.
+          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+
+      - name: Evaluate the flake
+        run: nix flake check
+
+      - name: Build the package (runs the offline suite)
+        run: nix build .# --no-link
+
+      - name: Smoke-test the console script
+        run: nix run .# -- --version
+
+  # Single, stable status check for branch protection. It also fails when a
+  # required job was skipped because an earlier one failed.
+  ci:
+    name: ci
+    if: always()
+    needs: [static, flake]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the static and flake jobs
+        run: |
+          echo "static: ${{ needs.static.result }}"
+          echo "flake:  ${{ needs.flake.result }}"
+          test "${{ needs.static.result }}" = success
+          test "${{ needs.flake.result }}" = success

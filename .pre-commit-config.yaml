@@ -12,7 +12,7 @@ repos:
         name: no untracked Python/Nix source files
         entry: >-
           bash -c 'out=$(git ls-files --others --exclude-standard --
-          researcher_python tests nix scripts .opencode);
+          researcher_python tests nix scripts .opencode .github);
           if [ -n "$out" ]; then
           echo "untracked source files (git add them):"; echo "$out"; exit 1; fi'
         language: system
@@ -25,6 +25,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock)$
+
+      - id: actionlint
+        name: actionlint (workflow syntax and expressions)
+        entry: nix shell nixpkgs#actionlint --command actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
 
       - id: nix-eval
         name: nix flake check (evaluate)

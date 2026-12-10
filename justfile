@@ -44,8 +44,18 @@ check:
 
 # Fail on untracked source files, then evaluate and build the flake.
 preflight:
-    out=$(git ls-files --others --exclude-standard -- researcher_python tests nix scripts .opencode); if [ -n "$out" ]; then echo "untracked source files (git add them):"; echo "$out"; exit 1; fi
+    out=$(git ls-files --others --exclude-standard -- researcher_python tests nix scripts .opencode .github); if [ -n "$out" ]; then echo "untracked source files (git add them):"; echo "$out"; exit 1; fi
     nix flake check
+
+# Reproduce the GitHub Actions gate locally (same steps as
+# `.github/workflows/ci.yml`): lock freshness, workflow lint, flake evaluation,
+# then the sandbox build that runs the offline suite.
+ci:
+    nix shell nixpkgs#uv --command uv lock --check
+    nix shell nixpkgs#actionlint --command actionlint
+    nix flake check
+    nix build .# --no-link
+    nix run .# -- --version
 
 # Regenerate uv.lock after editing pyproject.toml (the only dependency source).
 lock:
