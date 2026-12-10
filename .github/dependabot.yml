@@ -1,0 +1,50 @@
+# Dependabot: keep the pinned Actions and the uv lockfile current.
+#
+# The workflow actions are pinned to commit SHAs, so Dependabot is the only
+# sane way to move them. Grouped updates keep the PR queue small; the cooldown
+# holds routine bumps for a week so a compromised release has time to be
+# yanked before it reaches CI.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    commit-message:
+      prefix: deps(actions)
+    labels:
+      - dependencies
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    commit-message:
+      prefix: deps(uv)
+    labels:
+      - dependencies
+    open-pull-requests-limit: 5
+    # Its lockfile and manifest must move together; `increase-if-necessary`
+    # widens a requirement only when the selected release needs it.
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 7
+    groups:
+      uv-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # mcp 2.x renamed mcp.server.fastmcp -> mcp.server.mcpserver and the
+      # server still imports FastMCP. Remove only with the migration.
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
